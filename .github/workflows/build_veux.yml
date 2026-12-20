@@ -1,0 +1,35 @@
+name: Build Positron Veux KSU Fixed
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build_veux.yml'
+      - 'drivers/power/supply/qcom/bq2589x_charger.c'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install dependencies and LLVM 22.1.7
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bc bison build-essential cpio flex libelf-dev libssl-dev lz4 pahole python-is-python3 python3 rsync wget xz-utils zstd gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          mkdir -p $HOME/clang
+          wget -q https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.7/LLVM-22.1.7-Linux-X64.tar.xz -O /tmp/llvm.tar.xz
+          tar -xf /tmp/llvm.tar.xz -C $HOME/clang --strip-components=1
+          rm -f /tmp/llvm.tar.xz
+      - name: Configure and build kernel
+        run: |
+          export PATH="$HOME/clang/bin:$PATH"
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 veux_defconfig
+          ./scripts/config --file out/.config -e KSU -e THINLTO -e CFI_CLANG -e CFI_CLANG_SHADOW
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          grep -E 'CONFIG_KSU|CONFIG_THINLTO|CONFIG_CFI_CLANG' out/.config
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 Image
+          ls -lh out/arch/arm64/boot/Image
+      - uses: actions/upload-artifact@v4
+        with:
+          name: positron-veux-ksu-fixed
+          path: out/arch/arm64/boot/Image
